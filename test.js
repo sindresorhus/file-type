@@ -2106,9 +2106,9 @@ const mockPngDetector = {
 
 const tokenizerPositionChanger = {
 	id: 'mock.dirtyTokenizer',
-	detect(tokenizer) {
+	async detect(tokenizer) {
 		const buffer = new Uint8Array(1);
-		tokenizer.readBuffer(buffer, {length: 1, mayBeLess: true});
+		await tokenizer.readBuffer(buffer, {length: 1, mayBeLess: true});
 	},
 };
 
@@ -2317,8 +2317,8 @@ test('fileTypeFromTokenizer should return undefined when a custom detector chang
 	const header = 'UNICORN FILE\n';
 	const uint8ArrayContent = new TextEncoder().encode(header);
 
-	// Include the unicornDetector here to verify it's not used after the tokenizer.position changed
-	const customDetectors = [tokenizerPositionChanger, unicornDetector];
+	// `mockPngDetector` always matches, so this fails if detection continues after the tokenizer position changed
+	const customDetectors = [tokenizerPositionChanger, mockPngDetector];
 	const parser = new FileTypeParser({customDetectors});
 
 	const result = await parser.fromTokenizer(strtok3.fromBuffer(uint8ArrayContent));
