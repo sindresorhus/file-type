@@ -221,6 +221,10 @@ export class FileTypeParser {
 	async fromTokenizer(tokenizer) {
 		try {
 			return await this.parseTokenizer(tokenizer);
+		} catch (error) {
+			// The tokenizer rejects with its own `AbortError`; reject with the caller's reason instead.
+			this.options.signal?.throwIfAborted();
+			throw error;
 		} finally {
 			await tokenizer.close();
 		}
@@ -373,7 +377,7 @@ export class FileTypeParser {
 		const limitedInflatedStream = createByteLimitedReadableStream(gzipHandler.inflate(), maximumNestedGzipDetectionSizeInBytes);
 		const hasUnknownSize = hasUnknownFileSize(tokenizer);
 		let timeout;
-		let probeSignal;
+		let probeSignal = this.options.signal;
 		let probeParser;
 		let compressedFileType;
 
@@ -399,7 +403,7 @@ export class FileTypeParser {
 		} catch (error) {
 			if (
 				error?.name === 'AbortError'
-				&& probeSignal?.reason?.name !== 'TimeoutError'
+				&& !probeSignal?.aborted
 			) {
 				throw error;
 			}
@@ -411,6 +415,9 @@ export class FileTypeParser {
 				this.gzipProbeDepth--;
 			}
 		}
+
+		// The probe's own timeout falls back to `gz`, but an abort by the caller must not, whatever its reason (`AbortSignal.timeout()` also uses `TimeoutError`).
+		this.options.signal?.throwIfAborted();
 
 		if (compressedFileType?.ext === 'tar') {
 			return {

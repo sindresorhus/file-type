@@ -650,6 +650,56 @@ test('.fileTypeFromStream() method - rejects immediately when the signal is alre
 	});
 });
 
+const abortReasons = [new DOMException('Aborted', 'AbortError'), new DOMException('Caller timed out', 'TimeoutError'), new Error('Stop')];
+
+for (const method of ['fromFile', 'fromBlob', 'fromBuffer', 'fromStream']) {
+	for (const reason of abortReasons) {
+		test(`.${method}() rejects with the ${reason.name} reason when the signal aborts during detection`, async () => {
+			const abortController = new AbortController();
+			const parser = new FileTypeParser({
+				signal: abortController.signal,
+				customDetectors: [{
+					id: 'mock.abort',
+					async detect() {
+						abortController.abort(reason);
+					},
+				}],
+			});
+			const filePath = path.join(__dirname, 'fixture', 'fixture.png');
+			const bytes = fs.readFileSync(filePath);
+			const input = {
+				fromFile: filePath,
+				fromBlob: new Blob([bytes]),
+				fromBuffer: bytes,
+				fromStream: new Blob([bytes]).stream(),
+			}[method];
+			await assert.rejects(parser[method](input), error => error === reason);
+		});
+	}
+}
+
+for (const reason of abortReasons) {
+	test(`.fileTypeFromStream() does not report gz when the signal aborts with ${reason.name} during the gzip probe`, async () => {
+		const abortController = new AbortController();
+		let detectCount = 0;
+		const parser = new FileTypeParser({
+			signal: abortController.signal,
+			customDetectors: [{
+				id: 'mock.abort',
+				async detect() {
+					detectCount++;
+					if (detectCount === 2) { // The first call is for the gzip stream itself, the second for its decompressed content
+						abortController.abort(reason);
+					}
+				},
+			}],
+		});
+		const gzip = gzipSync(new Uint8Array(1024));
+		await assert.rejects(parser.fromStream(new Blob([gzip]).stream()), error => error === reason);
+		assert.equal(detectCount, 2);
+	});
+}
+
 test('Does not falsely detect DWG for non-digit version strings like scientific notation', async () => {
 	const buffer = Buffer.from('AC1e+3<html><script>alert(1)</script>');
 	assert.equal(await fileTypeFromBuffer(buffer), undefined);
