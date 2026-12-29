@@ -267,22 +267,40 @@ function getOpenXmlFileTypeFromZipEntries(openXmlState) {
 	return getOpenXmlFileTypeFromDirectoryNames(openXmlState);
 }
 
-function getOpenXmlMimeTypeFromContentTypesXml(xmlContent) {
-	// We only need the `ContentType="...main+xml"` value, so a small string scan is enough and avoids full XML parsing.
-	const endPosition = xmlContent.indexOf('.main+xml"');
-	if (endPosition === -1) {
-		const mimeType = 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml';
-		if (xmlContent.includes(`ContentType="${mimeType}"`)) {
-			return mimeType;
-		}
+const threeDimensionalModelMimeType = 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml';
+// XML allows either quote as the attribute delimiter and whitespace around `=`.
+const contentTypeAttributePattern = /ContentType\s*=\s*(?<quote>["'])(?<value>[^"']*)\k<quote>/gv;
 
-		return;
+// Open Packaging Conventions XML is UTF-8 or UTF-16, and UTF-16 XML starts with a byte order mark.
+function decodeOpenXmlPart(bytes) {
+	if (bytes[0] === 0xFF && bytes[1] === 0xFE) {
+		return new TextDecoder('utf-16le').decode(bytes);
 	}
 
-	const truncatedContent = xmlContent.slice(0, endPosition);
-	const firstQuotePosition = truncatedContent.lastIndexOf('"');
-	// If no quote is found, `lastIndexOf` returns -1 and this intentionally falls back to the full truncated prefix.
-	return truncatedContent.slice(firstQuotePosition + 1);
+	if (bytes[0] === 0xFE && bytes[1] === 0xFF) {
+		return new TextDecoder('utf-16be').decode(bytes);
+	}
+
+	return new TextDecoder('utf-8').decode(bytes);
+}
+
+function getOpenXmlMimeTypeFromContentTypesXml(xmlContent) {
+	// We only need the `ContentType` values, so a small string scan is enough and avoids full XML parsing.
+	let hasThreeDimensionalModel = false;
+	for (const match of xmlContent.matchAll(contentTypeAttributePattern)) {
+		const {value} = match.groups;
+		if (value.endsWith('.main+xml')) {
+			return value.slice(0, -'.main+xml'.length);
+		}
+
+		if (value === threeDimensionalModelMimeType) {
+			hasThreeDimensionalModel = true;
+		}
+	}
+
+	if (hasThreeDimensionalModel) {
+		return threeDimensionalModelMimeType;
+	}
 }
 
 export async function detectZip(tokenizer) {
@@ -367,9 +385,7 @@ export async function detectZip(tokenizer) {
 					openXmlState.isParsingContentTypes = true;
 					return {
 						async handler(fileData) {
-							// Use TextDecoder to decode the UTF-8 encoded data
-							const xmlContent = new TextDecoder('utf-8').decode(fileData);
-							const mimeType = getOpenXmlMimeTypeFromContentTypesXml(xmlContent);
+							const mimeType = getOpenXmlMimeTypeFromContentTypesXml(decodeOpenXmlPart(fileData));
 							if (mimeType) {
 								fileType = getFileTypeFromMimeType(mimeType);
 							}
