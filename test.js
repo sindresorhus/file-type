@@ -3791,6 +3791,39 @@ test('Does not crash or hang if provided with a partial gunzip file', async () =
 	});
 });
 
+const openXmlContentTypesEncodings = [
+	{name: 'utf8', encode: xml => new TextEncoder().encode(xml)},
+	{name: 'utf8 with BOM', encode: xml => new TextEncoder().encode(`\u{FEFF}${xml}`)},
+	{name: 'utf16le', encode: xml => Buffer.from(`\u{FEFF}${xml}`, 'utf16le')},
+	{name: 'utf16be', encode: xml => Buffer.from(`\u{FEFF}${xml}`, 'utf16le').swap16()},
+];
+
+const openXmlContentTypesCases = [
+	{
+		contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml',
+		expected: {ext: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'},
+	},
+	{
+		contentType: 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml',
+		expected: {ext: '3mf', mime: 'model/3mf'},
+	},
+];
+
+for (const {contentType, expected} of openXmlContentTypesCases) {
+	for (const encoding of openXmlContentTypesEncodings) {
+		for (const quote of ['"', '\'']) {
+			test(`OOXML detects ${expected.ext} from a ${encoding.name} [Content_Types].xml with ${quote} delimited attributes`, async () => {
+				const xml = `<Types xmlns=${quote}https://schemas.openxmlformats.org/package/2006/content-types${quote}><Override PartName=${quote}/part.xml${quote} ContentType=${quote}${contentType}${quote}/></Types>`;
+				const zip = createZipLocalFile({
+					filename: '[Content_Types].xml',
+					compressedData: encoding.encode(xml),
+				});
+				await assertFileTypeFromAllDirectInputs(zip, expected);
+			});
+		}
+	}
+}
+
 test('OOXML type detection is not affected by ZIP entry order', async () => {
 	const wordEntry = createZipLocalFile({
 		filename: 'word/document.xml',
