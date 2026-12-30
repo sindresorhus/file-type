@@ -18,6 +18,7 @@ import {ZipHandler, ZipLimitError} from '@tokenizer/inflate';
 import {areUint8ArraysEqual} from 'uint8array-extras';
 import {getStreamAsArrayBuffer} from 'get-stream';
 import {stringToBytes} from './source/tokens.js';
+import {checkBytes} from './source/parser.js';
 import {detectEbml} from './source/detectors/ebml.js';
 import {
 	fileTypeFromBuffer,
@@ -699,6 +700,14 @@ for (const reason of abortReasons) {
 		assert.equal(detectCount, 2);
 	});
 }
+
+test('checkBytes compares an ASCII string signature by character code', () => {
+	const sample = new TextEncoder().encode('X%PDF');
+	assert.ok(checkBytes(sample, '%PDF', {offset: 1}));
+	assert.ok(!checkBytes(sample, '%PDF'), 'mismatch on the first character');
+	assert.ok(!checkBytes(sample, '%PDf', {offset: 1}), 'mismatch on the last character');
+	assert.ok(!checkBytes(sample, '%PDF-', {offset: 1}), 'signature runs past the end of the sample');
+});
 
 test('Does not falsely detect DWG for non-digit version strings like scientific notation', async () => {
 	const buffer = Buffer.from('AC1e+3<html><script>alert(1)</script>');

@@ -28,20 +28,12 @@ export async function safeReadBuffer(tokenizer, buffer, options, {maximumLength 
 	});
 }
 
-export function checkBytes(buffer, headers, options) {
-	options = {
-		offset: 0,
-		...options,
-	};
-
-	for (const [index, header] of headers.entries()) {
-		// If a bitmask is set
-		if (options.mask) {
-			// If header doesn't equal `buf` with bits masked off
-			if (header !== (options.mask[index] & buffer[index + options.offset])) {
-				return false;
-			}
-		} else if (header !== buffer[index + options.offset]) {
+export function checkBytes(buffer, headers, {offset = 0, mask} = {}) {
+	// `headers` may be an ASCII string, compared by character code so a mismatch costs no conversion.
+	for (let index = 0; index < headers.length; index++) {
+		const header = typeof headers === 'string' ? headers.charCodeAt(index) : headers[index]; // eslint-disable-line unicorn/prefer-code-point
+		const byte = buffer[offset + index];
+		if (header !== (mask ? mask[index] & byte : byte)) {
 			return false;
 		}
 	}

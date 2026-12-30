@@ -437,7 +437,7 @@ export class FileTypeParser {
 	}
 
 	checkString(header, options) {
-		return this.check(stringToBytes(header, options?.encoding), options);
+		return this.check(options?.encoding ? stringToBytes(header, options.encoding) : header, options);
 	}
 
 	// Detections with a high degree of certainty in identifying the correct file type
